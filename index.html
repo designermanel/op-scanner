@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0a0e1a">
+<meta name="description" content="Escanea cartas de One Piece y consulta precios en Cardmarket">
+<title>OP Scanner</title>
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0e1a;
+    --surface: #111827;
+    --surface2: #1a2235;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.14);
+    --text: #f0f4ff;
+    --muted: #6b7a99;
+    --accent: #e63946;
+    --accent2: #ff6b6b;
+    --gold: #ffd166;
+    --blue: #4cc9f0;
+    --green: #06d6a0;
+    --red: #ef233c;
+    --font: 'Syne', sans-serif;
+    --mono: 'JetBrains Mono', monospace;
+    --r: 12px;
+    --r2: 20px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); overflow: hidden; }
+
+  /* LAYOUT */
+  #app { display: flex; flex-direction: column; height: 100vh; max-width: 480px; margin: 0 auto; position: relative; }
+  .header { padding: 16px 20px 12px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); background: var(--bg); z-index: 10; }
+  .logo { display: flex; align-items: center; gap: 10px; }
+  .logo-icon { width: 32px; height: 32px; background: var(--accent); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 16px; }
+  .logo-text { font-size: 18px; font-weight: 800; letter-spacing: -0.5px; }
+  .logo-text span { color: var(--accent); }
+  .header-btn { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; color: var(--muted); padding: 6px 10px; font-size: 12px; font-family: var(--font); cursor: pointer; display: flex; align-items: center; gap: 5px; }
+  .header-btn:hover { border-color: var(--border2); color: var(--text); }
+
+  /* TABS */
+  .tabs { display: flex; background: var(--bg); border-bottom: 1px solid var(--border); }
+  .tab { flex: 1; padding: 10px 0; text-align: center; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; position: relative; transition: color 0.2s; letter-spacing: 0.3px; }
+  .tab.active { color: var(--text); }
+  .tab.active::after { content: ''; position: absolute; bottom: 0; left: 20%; right: 20%; height: 2px; background: var(--accent); border-radius: 2px 2px 0 0; }
+
+  /* CONTENT */
+  .content { flex: 1; overflow-y: auto; }
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* SCANNER */
+  .scan-zone { position: relative; background: #000; height: 260px; overflow: hidden; }
+  video, #snap-canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #snap-canvas { display: none; position: absolute; top: 0; left: 0; }
+  .scan-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .scan-frame { width: 140px; height: 196px; position: relative; }
+  .scan-frame::before, .scan-frame::after,
+  .scan-frame .c1, .scan-frame .c2 {
+    content: ''; position: absolute; width: 20px; height: 20px;
+  }
+  .scan-frame::before { top: -1px; left: -1px; border-top: 2px solid var(--accent); border-left: 2px solid var(--accent); border-radius: 3px 0 0 0; }
+  .scan-frame::after { top: -1px; right: -1px; border-top: 2px solid var(--accent); border-right: 2px solid var(--accent); border-radius: 0 3px 0 0; }
+  .scan-frame .c1 { bottom: -1px; left: -1px; border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); border-radius: 0 0 0 3px; }
+  .scan-frame .c2 { bottom: -1px; right: -1px; border-bottom: 2px solid var(--accent); border-right: 2px solid var(--accent); border-radius: 0 0 3px 0; }
+  .scan-line { position: absolute; width: 100%; height: 1px; background: linear-gradient(90deg, transparent, var(--accent), transparent); top: 0; animation: scanline 2.5s ease-in-out infinite; }
+  @keyframes scanline { 0%,100% { top: 5%; opacity: 0.8; } 50% { top: 90%; opacity: 1; } }
+  .scan-label { position: absolute; bottom: 12px; left: 0; right: 0; text-align: center; font-size: 11px; color: rgba(255,255,255,0.4); font-family: var(--mono); }
+
+  /* CONTROLS */
+  .scan-controls { padding: 14px 20px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--border); }
+  .btn-primary { flex: 1; background: var(--accent); color: white; border: none; border-radius: var(--r); padding: 12px; font-family: var(--font); font-weight: 700; font-size: 14px; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: opacity 0.2s, transform 0.1s; }
+  .btn-primary:hover { opacity: 0.9; }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-secondary { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r); padding: 12px 14px; font-family: var(--font); font-weight: 600; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: border-color 0.2s; }
+  .btn-secondary:hover { border-color: var(--border2); }
+
+  /* API KEY BANNER */
+  .api-banner { margin: 16px 20px; background: rgba(230,57,70,0.1); border: 1px solid rgba(230,57,70,0.3); border-radius: var(--r); padding: 12px 14px; display: flex; align-items: flex-start; gap: 10px; }
+  .api-banner svg { flex-shrink: 0; margin-top: 1px; }
+  .api-banner p { font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .api-banner a { color: var(--accent2); cursor: pointer; text-decoration: underline; }
+
+  /* RESULT CARD */
+  .result-area { padding: 16px 20px; }
+  .result-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r2); overflow: hidden; }
+  .result-top { display: flex; gap: 14px; padding: 16px; border-bottom: 1px solid var(--border); }
+  .card-thumb { width: 70px; height: 98px; background: var(--surface2); border-radius: 6px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 28px; border: 1px solid var(--border); overflow: hidden; }
+  .card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .card-details { flex: 1; min-width: 0; }
+  .card-name { font-size: 16px; font-weight: 700; line-height: 1.2; }
+  .card-code { font-family: var(--mono); font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .card-set { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .conf-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-family: var(--mono); background: rgba(6,214,160,0.12); color: var(--green); border: 1px solid rgba(6,214,160,0.25); border-radius: 99px; padding: 3px 8px; margin-top: 8px; }
+
+  /* PRICES */
+  .price-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+  .price-cell { padding: 12px 14px; text-align: center; position: relative; }
+  .price-cell + .price-cell { border-left: 1px solid var(--border); }
+  .price-lbl { font-family: var(--mono); font-size: 9px; letter-spacing: 1px; color: var(--muted); text-transform: uppercase; }
+  .price-val { font-size: 18px; font-weight: 700; margin-top: 4px; }
+  .price-chg { font-size: 10px; margin-top: 3px; font-family: var(--mono); }
+  .up { color: var(--green); }
+  .dn { color: var(--red); }
+  .flat { color: var(--muted); }
+
+  /* ALERT QUICK-ADD */
+  .alert-quick { border-top: 1px solid var(--border); padding: 14px 16px; }
+  .alert-quick-title { font-size: 11px; font-family: var(--mono); letter-spacing: 0.5px; color: var(--muted); margin-bottom: 10px; text-transform: uppercase; }
+  .alert-row-form { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .alert-type-sel { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 7px 10px; font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer; }
+  .alert-input { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; color: var(--text); padding: 7px 10px; font-family: var(--mono); font-size: 13px; }
+  .alert-input:focus { outline: none; border-color: var(--accent); }
+  .add-alert-btn { background: var(--accent); color: white; border: none; border-radius: 8px; padding: 7px 14px; font-family: var(--font); font-weight: 700; font-size: 12px; cursor: pointer; white-space: nowrap; }
+
+  /* HISTORY */
+  .history-list { padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .history-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 12px 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; transition: border-color 0.2s; }
+  .history-item:hover { border-color: var(--border2); }
+  .history-thumb { width: 40px; height: 56px; background: var(--surface2); border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+  .history-info { flex: 1; min-width: 0; }
+  .history-name { font-size: 13px; font-weight: 600; }
+  .history-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 2px; }
+  .history-price { text-align: right; }
+  .history-price .val { font-size: 15px; font-weight: 700; }
+  .history-price .time { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+
+  /* ALERTS SECTION */
+  .alerts-header { padding: 16px 20px 8px; display: flex; align-items: center; justify-content: space-between; }
+  .alerts-header h2 { font-size: 14px; font-weight: 700; }
+  .alerts-list { padding: 0 20px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .alert-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 12px 14px; display: flex; align-items: center; gap: 12px; }
+  .alert-emoji { font-size: 22px; width: 40px; text-align: center; flex-shrink: 0; }
+  .alert-info { flex: 1; min-width: 0; }
+  .alert-card-name { font-size: 13px; font-weight: 600; }
+  .alert-card-cond { font-size: 11px; color: var(--muted); font-family: var(--mono); margin-top: 3px; }
+  .alert-status { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .badge { font-size: 10px; font-weight: 600; font-family: var(--mono); padding: 3px 8px; border-radius: 99px; }
+  .badge-on { background: rgba(6,214,160,0.12); color: var(--green); border: 1px solid rgba(6,214,160,0.2); }
+  .badge-trig { background: rgba(255,209,102,0.15); color: var(--gold); border: 1px solid rgba(255,209,102,0.25); }
+  .del-btn { background: none; border: none; color: var(--muted); cursor: pointer; font-size: 14px; padding: 4px; }
+  .del-btn:hover { color: var(--red); }
+
+  /* SETTINGS */
+  .settings-form { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+  .form-label { font-size: 11px; font-family: var(--mono); letter-spacing: 0.5px; color: var(--muted); text-transform: uppercase; }
+  .form-input { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); color: var(--text); padding: 10px 14px; font-family: var(--mono); font-size: 13px; }
+  .form-input:focus { outline: none; border-color: var(--accent); }
+  .form-hint { font-size: 11px; color: var(--muted); line-height: 1.4; }
+  .form-hint a { color: var(--blue); }
+  .save-btn { background: var(--accent); color: white; border: none; border-radius: var(--r); padding: 12px; font-family: var(--font); font-weight: 700; font-size: 14px; cursor: pointer; }
+  .save-btn:hover { opacity: 0.9; }
+  .divider { height: 1px; background: var(--border); }
+  .server-status { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .status-dot.ok { background: var(--green); }
+  .status-dot.err { background: var(--red); }
+  .status-text { font-size: 12px; font-family: var(--mono); }
+
+  /* LOADING */
+  .loading-overlay { position: absolute; inset: 0; background: rgba(10,14,26,0.85); display: none; align-items: center; justify-content: center; flex-direction: column; gap: 14px; z-index: 20; backdrop-filter: blur(4px); }
+  .loading-overlay.show { display: flex; }
+  .spinner { width: 36px; height: 36px; border: 2px solid var(--border2); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+
+  /* TOAST */
+  .toast { position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--surface2); border: 1px solid var(--border2); border-radius: 99px; padding: 8px 18px; font-size: 12px; font-family: var(--mono); opacity: 0; transition: opacity 0.3s, transform 0.3s; z-index: 100; white-space: nowrap; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: rgba(6,214,160,0.4); color: var(--green); }
+  .toast.error { border-color: rgba(239,35,60,0.4); color: var(--red); }
+
+  /* EMPTY STATE */
+  .empty { padding: 40px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  .empty-icon { font-size: 40px; }
+  .empty-title { font-size: 15px; font-weight: 700; }
+  .empty-sub { font-size: 13px; color: var(--muted); max-width: 220px; line-height: 1.5; }
+
+  /* SCROLLBAR */
+  .content::-webkit-scrollbar { width: 4px; }
+  .content::-webkit-scrollbar-track { background: transparent; }
+  .content::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+  /* BOTTOM NAV */
+  .bottom-nav { display: flex; border-top: 1px solid var(--border); background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
+  .nav-btn { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 10px 0 8px; gap: 3px; cursor: pointer; background: none; border: none; color: var(--muted); font-family: var(--font); transition: color 0.2s; }
+  .nav-btn.active { color: var(--accent); }
+  .nav-btn svg { width: 20px; height: 20px; }
+  .nav-btn span { font-size: 9px; letter-spacing: 0.5px; font-weight: 600; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="header">
+    <div class="logo">
+      <div class="logo-icon">☠</div>
+      <span class="logo-text">OP<span>Scanner</span></span>
+    </div>
+    <button class="header-btn" onclick="showTab('settings')">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+      Config
+    </button>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="showTab('scan')" data-tab="scan">Escáner</div>
+    <div class="tab" onclick="showTab('history')" data-tab="history">Historial</div>
+    <div class="tab" onclick="showTab('alerts')" data-tab="alerts">Alertas</div>
+  </div>
+
+  <div class="content">
+    <!-- SCANNER TAB -->
+    <div id="tab-scan" class="section active">
+      <div class="scan-zone">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="snap-canvas"></canvas>
+        <div class="scan-overlay">
+          <div class="scan-frame">
+            <div class="scan-line"></div>
+            <div class="c1"></div><div class="c2"></div>
+          </div>
+        </div>
+        <div class="scan-label">Centra la carta en el marco</div>
+        <div class="loading-overlay" id="loading">
+          <div class="spinner"></div>
+          <span class="loading-text" id="loading-text">Reconociendo carta...</span>
+        </div>
+      </div>
+
+      <div class="scan-controls">
+        <button class="btn-primary" id="capture-btn" onclick="captureAndAnalyze()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/><path d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/></svg>
+          Fotografiar carta
+        </button>
+        <label class="btn-secondary" style="cursor:pointer">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
+          Galería
+          <input type="file" accept="image/*" style="display:none" onchange="handleFileUpload(event)">
+        </label>
+      </div>
+
+      <div id="api-banner" class="api-banner" style="display:none">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e63946" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <p>Configura tu API key de Claude y la URL del servidor para empezar. <a onclick="showTab('settings')">Ir a configuración →</a></p>
+      </div>
+
+      <div id="result-area" class="result-area" style="display:none">
+        <div class="result-card">
+          <div class="result-top">
+            <div class="card-thumb" id="result-thumb">🃏</div>
+            <div class="card-details">
+              <div class="card-name" id="result-name">—</div>
+              <div class="card-code" id="result-code">—</div>
+              <div class="card-set" id="result-set">—</div>
+              <span class="conf-badge">
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
+                <span id="result-conf">—</span>% confianza
+              </span>
+            </div>
+          </div>
+          <div class="price-grid" id="price-grid">
+            <div class="price-cell">
+              <div class="price-lbl">Mínimo</div>
+              <div class="price-val" id="price-min">—</div>
+              <div class="price-chg flat" id="chg-min">—</div>
+            </div>
+            <div class="price-cell">
+              <div class="price-lbl">Tendencia</div>
+              <div class="price-val" id="price-trend">—</div>
+              <div class="price-chg flat" id="chg-trend">—</div>
+            </div>
+            <div class="price-cell">
+              <div class="price-lbl">Market</div>
+              <div class="price-val" id="price-market">—</div>
+              <div class="price-chg flat" id="chg-market">—</div>
+            </div>
+          </div>
+          <div class="alert-quick">
+            <div class="alert-quick-title">➕ Nueva alerta de precio</div>
+            <div class="alert-row-form">
+              <select class="alert-type-sel" id="al-type">
+                <option value="below">Baja de</option>
+                <option value="above">Sube de</option>
+              </select>
+              <input class="alert-input" type="number" step="0.01" min="0" placeholder="0.00 €" id="al-price">
+              <button class="add-alert-btn" onclick="addAlert()">Guardar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- HISTORY TAB -->
+    <div id="tab-history" class="section">
+      <div id="history-list" class="history-list"></div>
+    </div>
+
+    <!-- ALERTS TAB -->
+    <div id="tab-alerts" class="section">
+      <div class="alerts-header">
+        <h2>Alertas activas</h2>
+        <span id="alerts-count" style="font-family:var(--mono);font-size:11px;color:var(--muted)"></span>
+      </div>
+      <div id="alerts-list" class="alerts-list"></div>
+    </div>
+
+    <!-- SETTINGS TAB -->
+    <div id="tab-settings" class="section">
+      <div class="settings-form">
+        <div class="form-group">
+          <label class="form-label">API Key de Claude (Anthropic)</label>
+          <input class="form-input" type="password" id="cfg-apikey" placeholder="sk-ant-...">
+          <span class="form-hint">Obtén tu key en <a href="https://console.anthropic.com" target="_blank">console.anthropic.com</a>. Se guarda solo en este dispositivo.</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">URL del servidor backend</label>
+          <input class="form-input" type="url" id="cfg-server" placeholder="https://tu-servidor.railway.app">
+          <span class="form-hint">El servidor Node.js que incluye esta carpeta. Sigue el README para desplegarlo gratis en Railway.</span>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Email para notificaciones (opcional)</label>
+          <input class="form-input" type="email" id="cfg-email" placeholder="tu@email.com">
+          <span class="form-hint">Si tienes configurado Resend en el servidor, recibirás emails cuando se disparen las alertas.</span>
+        </div>
+        <div class="divider"></div>
+        <div class="form-group">
+          <label class="form-label">Estado del servidor</label>
+          <div class="server-status" id="server-status">
+            <div class="status-dot" id="status-dot"></div>
+            <span class="status-text" id="status-text">No verificado</span>
+            <button onclick="checkServer()" style="margin-left:auto;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--muted);padding:4px 10px;font-size:11px;cursor:pointer;font-family:var(--font)">Verificar</button>
+          </div>
+        </div>
+        <button class="save-btn" onclick="saveConfig()">Guardar configuración</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="bottom-nav">
+    <button class="nav-btn active" onclick="showTab('scan')" data-nav="scan">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/></svg>
+      <span>Scan</span>
+    </button>
+    <button class="nav-btn" onclick="showTab('history')" data-nav="history">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="10"/></svg>
+      <span>Historial</span>
+    </button>
+    <button class="nav-btn" onclick="showTab('alerts')" data-nav="alerts">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 01-3.46 0"/></svg>
+      <span>Alertas</span>
+    </button>
+    <button class="nav-btn" onclick="showTab('settings')" data-nav="settings">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+      <span>Config</span>
+    </button>
+  </nav>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── STATE ──
+let config = JSON.parse(localStorage.getItem('op_config') || '{}');
+let history = JSON.parse(localStorage.getItem('op_history') || '[]');
+let alerts = JSON.parse(localStorage.getItem('op_alerts') || '[]');
+let currentCard = null;
+let stream = null;
+
+// ── INIT ──
+document.addEventListener('DOMContentLoaded', () => {
+  loadConfig();
+  renderHistory();
+  renderAlerts();
+  startCamera();
+  checkConfigBanner();
+});
+
+function loadConfig() {
+  document.getElementById('cfg-apikey').value = config.apiKey || '';
+  document.getElementById('cfg-server').value = config.serverUrl || '';
+  document.getElementById('cfg-email').value = config.email || '';
+}
+
+function saveConfig() {
+  config.apiKey = document.getElementById('cfg-apikey').value.trim();
+  config.serverUrl = document.getElementById('cfg-server').value.trim().replace(/\/$/, '');
+  config.email = document.getElementById('cfg-email').value.trim();
+  localStorage.setItem('op_config', JSON.stringify(config));
+  checkConfigBanner();
+  toast('Configuración guardada', 'success');
+  showTab('scan');
+}
+
+function checkConfigBanner() {
+  const banner = document.getElementById('api-banner');
+  banner.style.display = (!config.apiKey || !config.serverUrl) ? 'flex' : 'none';
+}
+
+// ── CAMERA ──
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+    });
+    document.getElementById('video').srcObject = stream;
+  } catch(e) {
+    console.warn('Camera not available:', e);
+  }
+}
+
+// ── CAPTURE ──
+async function captureAndAnalyze() {
+  if (!config.apiKey) { toast('Configura la API key primero', 'error'); showTab('settings'); return; }
+  if (!config.serverUrl) { toast('Configura la URL del servidor primero', 'error'); showTab('settings'); return; }
+
+  const video = document.getElementById('video');
+  const canvas = document.getElementById('snap-canvas');
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  canvas.getContext('2d').drawImage(video, 0, 0);
+  const imageData = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+  await analyze(imageData);
+}
+
+async function handleFileUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (!config.apiKey) { toast('Configura la API key primero', 'error'); showTab('settings'); return; }
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    const imageData = e.target.result.split(',')[1];
+    await analyze(imageData);
+  };
+  reader.readAsDataURL(file);
+}
+
+async function analyze(imageData) {
+  showLoading('Reconociendo carta con IA...');
+  try {
+    // Step 1: Identify card with Claude Vision
+    const cardInfo = await identifyCard(imageData);
+    if (!cardInfo) { hideLoading(); toast('No se pudo identificar la carta', 'error'); return; }
+
+    updateLoading('Consultando precio en Cardmarket...');
+
+    // Step 2: Get price from backend
+    const prices = await fetchPrices(cardInfo.name, cardInfo.code);
+
+    hideLoading();
+    showResult(cardInfo, prices);
+
+    // Save to history
+    const entry = { ...cardInfo, prices, timestamp: Date.now() };
+    history.unshift(entry);
+    if (history.length > 50) history.pop();
+    localStorage.setItem('op_history', JSON.stringify(history));
+    renderHistory();
+
+    // Check alerts
+    checkAlertsForCard(cardInfo, prices);
+
+  } catch(e) {
+    hideLoading();
+    toast('Error: ' + e.message, 'error');
+    console.error(e);
+  }
+}
+
+async function identifyCard(imageData) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': config.apiKey,
+      'anthropic-version': '2023-06-01'
+    },
+    body: JSON.stringify({
+      model: 'claude-opus-4-5',
+      max_tokens: 300,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: imageData } },
+          { type: 'text', text: `Identifica esta carta del juego de cartas coleccionables One Piece TCG.
+Responde ÚNICAMENTE con un JSON sin markdown, con exactamente estos campos:
+{
+  "name": "nombre exacto de la carta en inglés tal como aparece impreso",
+  "name_es": "nombre en español si lo conoces, si no igual que name",
+  "code": "código de carta ej: OP01-001",
+  "set": "nombre del set ej: Romance Dawn",
+  "rarity": "Common/Uncommon/Rare/Super Rare/Secret Rare/Leader",
+  "color": "color(es) de la carta",
+  "confidence": número entre 0 y 100
+}
+Si no es una carta de One Piece TCG responde: {"error": "no_card"}` }
+        ]
+      }]
+    })
+  });
+  if (!res.ok) throw new Error(`Claude API: ${res.status}`);
+  const data = await res.json();
+  const text = data.content[0].text.trim();
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed.error) return null;
+    return parsed;
+  } catch { return null; }
+}
+
+async function fetchPrices(name, code) {
+  const res = await fetch(`${config.serverUrl}/api/price?name=${encodeURIComponent(name)}&code=${encodeURIComponent(code || '')}`);
+  if (!res.ok) throw new Error(`Servidor: ${res.status}`);
+  return await res.json();
+}
+
+// ── DISPLAY ──
+function showResult(card, prices) {
+  currentCard = card;
+  document.getElementById('result-name').textContent = card.name_es || card.name;
+  document.getElementById('result-code').textContent = `${card.code || '—'} · ${card.rarity || '—'}`;
+  document.getElementById('result-set').textContent = card.set || '—';
+  document.getElementById('result-conf').textContent = card.confidence || '?';
+
+  const colorEmojis = { Red:'🔴', Blue:'🔵', Green:'🟢', Yellow:'🟡', Black:'⚫', Purple:'🟣', Multi:'🌈' };
+  document.getElementById('result-thumb').textContent = colorEmojis[card.color] || '🃏';
+
+  if (prices && !prices.error) {
+    setPrice('price-min', 'chg-min', prices.min, prices.min_change);
+    setPrice('price-trend', 'chg-trend', prices.trend, prices.trend_change);
+    setPrice('price-market', 'chg-market', prices.market, prices.market_change);
+  } else {
+    ['price-min','price-trend','price-market'].forEach(id => document.getElementById(id).textContent = '—');
+  }
+
+  document.getElementById('result-area').style.display = 'block';
+}
+
+function setPrice(valId, chgId, val, chg) {
+  const v = document.getElementById(valId);
+  const c = document.getElementById(chgId);
+  v.textContent = val != null ? `${parseFloat(val).toFixed(2)} €` : '—';
+  if (chg != null) {
+    const n = parseFloat(chg);
+    if (n > 0) { c.textContent = `▲ +${n.toFixed(2)}`; c.className = 'price-chg up'; }
+    else if (n < 0) { c.textContent = `▼ ${n.toFixed(2)}`; c.className = 'price-chg dn'; }
+    else { c.textContent = '— sin cambios'; c.className = 'price-chg flat'; }
+  } else { c.textContent = ''; c.className = 'price-chg flat'; }
+}
+
+// ── HISTORY ──
+function renderHistory() {
+  const el = document.getElementById('history-list');
+  if (!history.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">📭</div><div class="empty-title">Sin historial</div><div class="empty-sub">Las cartas que escanees aparecerán aquí</div></div>';
+    return;
+  }
+  const colorEmojis = { Red:'🔴', Blue:'🔵', Green:'🟢', Yellow:'🟡', Black:'⚫', Purple:'🟣', Multi:'🌈' };
+  el.innerHTML = history.map((item, i) => `
+    <div class="history-item" onclick="reloadHistoryItem(${i})">
+      <div class="history-thumb">${colorEmojis[item.color] || '🃏'}</div>
+      <div class="history-info">
+        <div class="history-name">${item.name_es || item.name}</div>
+        <div class="history-meta">${item.code || '—'} · ${item.rarity || '—'}</div>
+      </div>
+      <div class="history-price">
+        <div class="val">${item.prices?.min != null ? parseFloat(item.prices.min).toFixed(2) + ' €' : '—'}</div>
+        <div class="time">${timeAgo(item.timestamp)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function reloadHistoryItem(i) {
+  const item = history[i];
+  showResult(item, item.prices);
+  showTab('scan');
+}
+
+function timeAgo(ts) {
+  const s = Math.floor((Date.now() - ts) / 1000);
+  if (s < 60) return 'ahora';
+  if (s < 3600) return `${Math.floor(s/60)}m`;
+  if (s < 86400) return `${Math.floor(s/3600)}h`;
+  return `${Math.floor(s/86400)}d`;
+}
+
+// ── ALERTS ──
+function addAlert() {
+  if (!currentCard) { toast('Escanea una carta primero', 'error'); return; }
+  const type = document.getElementById('al-type').value;
+  const price = parseFloat(document.getElementById('al-price').value);
+  if (isNaN(price) || price <= 0) { toast('Introduce un precio válido', 'error'); return; }
+  alerts.push({ id: Date.now(), card: currentCard, type, price, active: true, created: Date.now() });
+  localStorage.setItem('op_alerts', JSON.stringify(alerts));
+  renderAlerts();
+  document.getElementById('al-price').value = '';
+  toast('Alerta guardada ✓', 'success');
+  if (config.serverUrl) syncAlertsToServer();
+}
+
+function deleteAlert(id) {
+  alerts = alerts.filter(a => a.id !== id);
+  localStorage.setItem('op_alerts', JSON.stringify(alerts));
+  renderAlerts();
+}
+
+function renderAlerts() {
+  const el = document.getElementById('alerts-list');
+  const count = document.getElementById('alerts-count');
+  count.textContent = alerts.length ? `${alerts.length} alerta${alerts.length > 1 ? 's' : ''}` : '';
+  if (!alerts.length) {
+    el.innerHTML = '<div class="empty"><div class="empty-icon">🔕</div><div class="empty-title">Sin alertas</div><div class="empty-sub">Escanea una carta y configura alertas de precio</div></div>';
+    return;
+  }
+  const colorEmojis = { Red:'🔴', Blue:'🔵', Green:'🟢', Yellow:'🟡', Black:'⚫', Purple:'🟣', Multi:'🌈' };
+  el.innerHTML = alerts.map(a => `
+    <div class="alert-card">
+      <div class="alert-emoji">${colorEmojis[a.card.color] || '🃏'}</div>
+      <div class="alert-info">
+        <div class="alert-card-name">${a.card.name_es || a.card.name}</div>
+        <div class="alert-card-cond">${a.type === 'below' ? 'Avisar si baja de' : 'Avisar si sube de'} ${a.price.toFixed(2)} €</div>
+      </div>
+      <div class="alert-status">
+        <span class="badge badge-on">Activa</span>
+        <button class="del-btn" onclick="deleteAlert(${a.id})">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function checkAlertsForCard(card, prices) {
+  if (!prices || !card.code) return;
+  const minPrice = parseFloat(prices.min);
+  if (isNaN(minPrice)) return;
+  alerts.filter(a => a.card.code === card.code).forEach(a => {
+    const trigger = (a.type === 'below' && minPrice < a.price) || (a.type === 'above' && minPrice > a.price);
+    if (trigger) toast(`🔔 Alerta: ${card.name_es || card.name} ${a.type === 'below' ? 'bajó a' : 'subió a'} ${minPrice.toFixed(2)} €`, 'success');
+  });
+}
+
+async function syncAlertsToServer() {
+  try {
+    await fetch(`${config.serverUrl}/api/alerts`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ alerts, email: config.email })
+    });
+  } catch(e) { console.warn('Sync failed:', e); }
+}
+
+// ── SERVER CHECK ──
+async function checkServer() {
+  if (!config.serverUrl) { toast('Introduce la URL del servidor primero', 'error'); return; }
+  const dot = document.getElementById('status-dot');
+  const text = document.getElementById('status-text');
+  text.textContent = 'Verificando...';
+  try {
+    const res = await fetch(`${config.serverUrl}/api/health`, { signal: AbortSignal.timeout(5000) });
+    if (res.ok) { dot.className = 'status-dot ok'; text.textContent = 'Conectado ✓'; }
+    else { dot.className = 'status-dot err'; text.textContent = `Error ${res.status}`; }
+  } catch(e) { dot.className = 'status-dot err'; text.textContent = 'Sin respuesta'; }
+}
+
+// ── UI HELPERS ──
+function showTab(name) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  document.querySelector(`.tab[data-tab="${name}"]`)?.classList.add('active');
+  document.querySelector(`.nav-btn[data-nav="${name}"]`)?.classList.add('active');
+}
+
+function showLoading(msg) {
+  document.getElementById('loading-text').textContent = msg;
+  document.getElementById('loading').classList.add('show');
+  document.getElementById('capture-btn').disabled = true;
+}
+function updateLoading(msg) { document.getElementById('loading-text').textContent = msg; }
+function hideLoading() {
+  document.getElementById('loading').classList.remove('show');
+  document.getElementById('capture-btn').disabled = false;
+}
+
+function toast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast show ' + type;
+  setTimeout(() => el.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>
